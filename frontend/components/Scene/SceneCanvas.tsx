@@ -6,11 +6,11 @@ import * as THREE from "three";
 import { latLonToScene } from "@/lib/geo";
 import { usePolarisStore } from "@/lib/store";
 import { DangerZones } from "./DangerZone";
-import { FreshwaterPlume } from "./FreshwaterPlume";
 import { IcebergField } from "./Iceberg";
 import { Ocean } from "./Ocean";
 import { RouteLine } from "./RouteLine";
 import { Vessel } from "./Vessel";
+import { AntarcticLandmass } from "./AntarcticLandmass";
 
 function ChaseCamera() {
   const { camera, gl } = useThree();
@@ -63,9 +63,28 @@ function ChaseCamera() {
   }, [gl]);
 
   useFrame(() => {
-    const { vessel, orbitYaw, orbitPitch, cameraDistance } =
-      usePolarisStore.getState();
-    const [x, , z] = latLonToScene(vessel.lat, vessel.lon);
+    const {
+      vessel,
+      orbitYaw,
+      orbitPitch,
+      cameraDistance,
+      selectedIcebergId,
+      icebergs,
+      cameraTargetCoord,
+    } = usePolarisStore.getState();
+
+    // Check if cameraTargetCoord or an iceberg is selected for camera targeting
+    let targetPosition = { lat: vessel.lat, lon: vessel.lon };
+    if (cameraTargetCoord) {
+      targetPosition = { lat: cameraTargetCoord[0], lon: cameraTargetCoord[1] };
+    } else if (selectedIcebergId) {
+      const selectedIceberg = icebergs.find((ib) => ib.id === selectedIcebergId);
+      if (selectedIceberg) {
+        targetPosition = { lat: selectedIceberg.lat, lon: selectedIceberg.lon };
+      }
+    }
+    
+    const [x, , z] = latLonToScene(targetPosition.lat, targetPosition.lon);
 
     // Navigational heading: 0° is North (-Z), 90° is East (+X)
     const vesselHeadingRad = THREE.MathUtils.degToRad(vessel.headingDeg);
@@ -81,7 +100,12 @@ function ChaseCamera() {
     const cy = 3.8 + Math.sin(orbitPitch) * cameraDistance;
 
     const targetPos = new THREE.Vector3(cx, cy, cz);
-    camera.position.lerp(targetPos, 0.1);
+    const distToTarget = camera.position.distanceTo(targetPos);
+    if (distToTarget > 120) {
+      camera.position.copy(targetPos);
+    } else {
+      camera.position.lerp(targetPos, 0.1);
+    }
 
     // Look slightly ahead of the vessel at deck level
     const lookTarget = new THREE.Vector3(
@@ -113,25 +137,52 @@ function IceHeatPatch() {
 export function SceneCanvas() {
   return (
     <Canvas
-      camera={{ position: [0, 16, 32], fov: 52, near: 0.1, far: 600 }}
+      camera={{ position: [0, 16, 32], fov: 52, near: 0.1, far: 3000 }}
+      tabIndex={0}
       onPointerMissed={() => usePolarisStore.getState().selectIceberg(null)}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       style={{ width: "100%", height: "100%", background: "#5a6878" }}
       onCreated={({ scene, gl }) => {
-        scene.fog = new THREE.Fog(0x5a6878, 80, 360);
+        scene.fog = new THREE.Fog(0x5a6878, 80, 2000);
         gl.setClearColor(0x5a6878);
       }}
     >
-      <ambientLight intensity={0.6} />
+      <ambientLight intensity={0.48} />
       <directionalLight
-        position={[60, 90, 40]}
-        intensity={0.9}
+        position={[110, 22, -75]}
+        intensity={1.25}
         castShadow
+        color="#f0f9ff"
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-camera-near={1}
+        shadow-camera-far={600}
+        shadow-camera-left={-120}
+        shadow-camera-right={120}
+        shadow-camera-top={120}
+        shadow-camera-bottom={-120}
+        shadow-bias={-0.0003}
       />
-      <hemisphereLight args={["#dbeafe", "#1e293b", 0.45]} />
+      <hemisphereLight args={["#e0f2fe", "#1e293b", 0.55]} />
+      
+      {/* Low Antarctic Sun Sprite & Cool Polar Atmospheric Halo */}
+      <group position={[110, 22, -75]}>
+        <mesh>
+          <sphereGeometry args={[4.5, 32, 32]} />
+          <meshBasicMaterial color="#ffffff" />
+        </mesh>
+        <mesh>
+          <sphereGeometry args={[9, 32, 32]} />
+          <meshBasicMaterial color="#e0f2fe" transparent opacity={0.35} />
+        </mesh>
+        <mesh>
+          <sphereGeometry args={[16, 32, 32]} />
+          <meshBasicMaterial color="#bae6fd" transparent opacity={0.15} />
+        </mesh>
+      </group>
       <ChaseCamera />
       <Ocean />
-      <FreshwaterPlume />
+      <AntarcticLandmass />
       <IceHeatPatch />
       <Vessel />
       <IcebergField />
@@ -140,4 +191,3 @@ export function SceneCanvas() {
     </Canvas>
   );
 }
-
